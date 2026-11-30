@@ -1,0 +1,37 @@
+# Credenciales y configuraciones privadas
+.env
+.env.*
+!.env.example
+*.pem
+*.ppk
+*.key
+.aws/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+
+# Datos originales y procesados
+data/raw/
+data/processed/
+
+# Datos geográficos grandes
+data/geo/
+
+# Modelos entrenados
+ml/models/
+
+# Archivos temporales
+*.log
+.DS_Store
+.vscode/
+
+# Historial antiguo de Git
+.git_respaldo/

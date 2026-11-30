@@ -1,0 +1,39 @@
+{
+    "proyecto": "RutaSegura MX",
+    "estado": "Puebla",
+    "fuente": "INEGI - ATUS",
+    "periodo": "2021-2025",
+    "total_registros": 58657,
+    "total_columnas": 46,
+    "municipios_con_registros": 204,
+    "registros_por_anio": {
+        "2021": 7672,
+        "2022": 12421,
+        "2023": 13423,
+        "2024": 12920,
+        "2025": 12221
+    },
+    "clasificacion_accidentes": {
+        "Sólo daños": 51089,
+        "No fatal": 6369,
+        "Fatal": 1199
+    },
+    "modelo_seleccionado": "Random Forest",
+    "validacion_2024": {
+        "accuracy": 0.7681,
+        "balanced_accuracy": 0.6704,
+        "f1_macro": 0.4993
+    },
+    "modelo_comparacion": {
+        "nombre": "Regresión Logística",
+        "accuracy": 0.7397,
+        "balanced_accuracy": 0.6677,
+        "f1_macro": 0.4763
+    },
+    "limitaciones": [
+        "Los registros no contienen coordenadas exactas de los accidentes.",
+        "El modelo clasifica la gravedad de accidentes hipotéticos.",
+        "No predice la ocurrencia de accidentes.",
+        "La precisión para la categoría Fatal es baja."
+    ]
+}
