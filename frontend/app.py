@@ -1,5 +1,6 @@
 
 from pathlib import Path
+import base64
 import math
 import os
 
@@ -10,7 +11,6 @@ import requests
 import streamlit as st
 
 from branca.colormap import linear
-from streamlit_folium import st_folium
 
 
 # ==================================================
@@ -36,6 +36,12 @@ RUTA_GEOJSON = (
     / "data"
     / "geo"
     / "puebla_accidentes_municipios.geojson"
+)
+
+RUTA_FOTO = BASE_DIR / "frontend" / "assets" / "puebla.jpg"
+
+RUTA_MAPA_IMAGEN = (
+    BASE_DIR / "frontend" / "assets" / "mapa_puebla.png"
 )
 
 DIAS = [
@@ -75,14 +81,14 @@ ZONAS_SUBURBANAS = [
 
 
 # ==================================================
-# DISEÑO VISUAL
+# ESTILOS
 # ==================================================
 
 st.markdown(
     """
     <style>
         .stApp {
-            background: #0e1015;
+            background-color: #0e1015;
             color: #f4f4f6;
         }
 
@@ -102,12 +108,59 @@ st.markdown(
         }
 
         section[data-testid="stSidebar"] .stRadio > div {
-            gap: 0.3rem;
+            gap: 0.45rem;
+        }
+
+        section[data-testid="stSidebar"]
+        div[role="radiogroup"] label {
+            width: 100%;
+            padding: 11px 14px;
+            border-radius: 12px;
+            transition: background 0.2s ease;
+        }
+
+        section[data-testid="stSidebar"]
+        div[role="radiogroup"] label:hover {
+            background: #36202b;
+        }
+
+        section[data-testid="stSidebar"]
+        div[role="radiogroup"] label:has(input:checked) {
+            background: linear-gradient(
+                90deg,
+                #812039,
+                #a52b49
+            );
+            color: white;
+            font-weight: 600;
+        }
+
+       /* Ocultar los circulitos */
+section[data-testid="stSidebar"]
+div[role="radiogroup"] label
+div[data-testid="stRadioButtonIcon"] {
+    display: none !important;
+}
+section[data-testid="stSidebar"]
+div[role="radiogroup"] label
+input[type="radio"] {
+    display: none !important;
+}
+
+section[data-testid="stSidebar"]
+div[role="radiogroup"] label {
+    width: 100%;
+    cursor: pointer;
+}
+        section[data-testid="stSidebar"]
+        div[role="radiogroup"] label
+        [data-testid="stMarkdownContainer"] p {
+            margin-bottom: 0;
         }
 
         h1, h2, h3 {
             color: #f7f4f6;
-            letter-spacing: -0.6px;
+            letter-spacing: -0.5px;
         }
 
         h1 {
@@ -162,20 +215,35 @@ st.markdown(
             );
             border: 1px solid #3d2732;
             border-left: 4px solid #c02b50;
-            padding: 27px 30px;
+            padding: 30px;
+            min-height: 275px;
             border-radius: 18px;
-            margin-bottom: 25px;
+            margin-bottom: 24px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
         }
 
         .rs-hero h1 {
-            margin: 0 0 8px 0;
-            font-size: 2.7rem;
+            margin: 0 0 12px 0;
+            font-size: 2.8rem;
+            line-height: 1.1;
         }
 
         .rs-hero p {
-            margin: 0;
-            color: #c6c0c7;
-            font-size: 1.03rem;
+            margin: 0 0 5px 0;
+            color: #ded7de;
+            font-size: 1rem;
+        }
+
+        .rs-brand {
+            font-size: 1.5rem;
+            font-weight: 800;
+            letter-spacing: -0.5px;
+        }
+
+        .rs-accent {
+            color: #e04468;
         }
     </style>
     """,
@@ -186,56 +254,68 @@ st.markdown(
 # ==================================================
 # MENÚ LATERAL
 # ==================================================
+if "pagina_actual" not in st.session_state:
+    st.session_state["pagina_actual"] = "Inicio"
+OPCIONES = [
+    "Inicio",
+    "Consulta histórica",
+    "Estimación de gravedad",
+    "Mapa de accidentes",
+    "Historial de predicciones",
+]
+
+ICONOS = {
+    "Inicio": "⌂",
+    "Consulta histórica": "⌕",
+    "Estimación de gravedad": "♧",
+    "Mapa de accidentes": "▱",
+    "Historial de predicciones": "◷",
+}
 
 with st.sidebar:
 
-    st.markdown("## RutaSeguraPB")
-    st.caption("Panel de análisis vial en Puebla")
+    st.markdown(
+        '<div class="rs-brand">RutaSegura'
+        '<span class="rs-accent">PB</span></div>',
+        unsafe_allow_html=True,
+    )
 
+    st.caption("Panel de análisis vial en Puebla")
     st.divider()
 
     pagina = st.radio(
-        "Navegación",
-        [
-            "Inicio",
-            "Consulta histórica",
-            "Estimación de gravedad",
-            "Mapa de accidentes",
-            "Historial de predicciones",
-        ],
-        label_visibility="collapsed",
-    )
+    "Navegación",
+    OPCIONES,
+    format_func=lambda opcion: (
+        f"{ICONOS[opcion]}   {opcion}"
+    ),
+    key="pagina_actual",
+    label_visibility="collapsed",
 
-    st.divider()
-    st.caption("© 2026 RutaSeguraPB")
 
+)
 
 # ==================================================
 # FUNCIONES AUXILIARES
 # ==================================================
 
 def consultar_api(ruta, parametros=None, timeout=20):
-
     respuesta = requests.get(
         f"{API_URL}{ruta}",
         params=parametros,
         timeout=timeout,
     )
-
     respuesta.raise_for_status()
-
     return respuesta.json()
 
 
 def mostrar_encabezado(titulo, descripcion):
-
     st.title(titulo)
     st.caption(descripcion)
     st.divider()
 
 
 def mostrar_conexion():
-
     try:
         datos = consultar_api("/salud", timeout=10)
 
@@ -261,14 +341,11 @@ def mostrar_conexion():
 
 @st.cache_data(ttl=300, show_spinner=False)
 def obtener_municipios():
-
     datos = consultar_api("/municipios", timeout=15)
-
     return datos["municipios"]
 
 
 def municipios_disponibles():
-
     try:
         municipios = obtener_municipios()
 
@@ -283,7 +360,6 @@ def municipios_disponibles():
         KeyError,
         ValueError,
     ) as error:
-
         st.error(
             f"No se pudieron cargar los municipios: {error}"
         )
@@ -291,23 +367,84 @@ def municipios_disponibles():
 
 
 def indice_inicial(municipios):
+    return municipios.index(114) if 114 in municipios else 0
 
-    return (
-        municipios.index(114)
-        if 114 in municipios
-        else 0
+
+# ==================================================
+# FOTOGRAFÍA DEL ENCABEZADO
+# ==================================================
+
+@st.cache_data(show_spinner=False)
+def cargar_foto_base64(ruta):
+    archivo = Path(ruta)
+
+    if not archivo.exists():
+        return None
+
+    return base64.b64encode(
+        archivo.read_bytes()
+    ).decode("utf-8")
+
+
+def mostrar_portada():
+    foto_base64 = cargar_foto_base64(str(RUTA_FOTO))
+
+    if foto_base64:
+
+        # Aquí usamos una cadena normal, no un f-string
+        # para evitar errores con las llaves del CSS.
+        css_foto = """
+        <style>
+            .rs-hero {
+                background-image:
+                    linear-gradient(
+                        90deg,
+                        rgba(12, 12, 18, 0.96) 0%,
+                        rgba(18, 13, 20, 0.82) 40%,
+                        rgba(18, 13, 20, 0.18) 100%
+                    ),
+                    url("data:image/jpeg;base64,FOTO_AQUI");
+
+                background-size: cover;
+                background-position: center 48%;
+            }
+        </style>
+        """
+
+        css_foto = css_foto.replace(
+            "FOTO_AQUI",
+            foto_base64,
+        )
+
+        st.markdown(
+            css_foto,
+            unsafe_allow_html=True,
+        )
+
+    st.markdown(
+        """
+        <div class="rs-hero">
+            <h1>
+                RutaSegura<span style="color:#e04468;">PB</span>
+            </h1>
+            <p><strong>Panel de análisis vial en Puebla</strong></p>
+            <p>
+                Consulta accidentes históricos, estima su
+                gravedad y explora su distribución por municipio.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 
 # ==================================================
-# CARGAR DATOS GEOGRÁFICOS
+# DATOS GEOGRÁFICOS
 # ==================================================
 
 @st.cache_data(show_spinner=False)
 def cargar_geojson(ruta):
-
     geo = gpd.read_file(ruta)
-
     geo = geo.to_crs(epsg=4326)
 
     geo["total_accidentes"] = pd.to_numeric(
@@ -328,13 +465,8 @@ def cargar_geojson(ruta):
     return geo
 
 
-# ==================================================
-# MAPA OPTIMIZADO CON CACHÉ
-# ==================================================
-
-@st.cache_resource(show_spinner=False)
-def crear_mapa_puebla(ruta):
-
+@st.cache_data(show_spinner=False)
+def obtener_html_mapa(ruta):
     geo = cargar_geojson(ruta)
 
     maximo = geo["total_accidentes"].max()
@@ -355,7 +487,6 @@ def crear_mapa_puebla(ruta):
     )
 
     def estilo_municipio(feature):
-
         valor = feature["properties"].get(
             "total_accidentes"
         )
@@ -401,12 +532,8 @@ def crear_mapa_puebla(ruta):
         padding=[8, 8],
     )
 
-    return mapa
-
-@st.cache_data(show_spinner=False)
-def obtener_html_mapa(ruta):
-    mapa = crear_mapa_puebla(ruta)
     return mapa.get_root().render()
+
 
 # ==================================================
 # PÁGINA: INICIO
@@ -414,33 +541,25 @@ def obtener_html_mapa(ruta):
 
 if pagina == "Inicio":
 
-    st.markdown(
-        """
-        <div class="rs-hero">
-            <h1>RutaSeguraPB</h1>
-            <p>Panel de análisis vial en Puebla</p>
-            <p>
-                Consulta accidentes históricos, estima su
-                gravedad y explora su distribución por municipio.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    mostrar_conexion()
-
+    mostrar_portada()
+    
     st.markdown("### Resumen general")
 
     c1, c2, c3, c4 = st.columns(4)
 
-    c1.metric("Accidentes registrados", "58,657")
-    c2.metric("Municipios de Puebla", "217")
-    c3.metric("Con registros", "204")
-    c4.metric("Periodo", "2021–2025")
+    with c1:
+        st.metric("Accidentes registrados", "58,657")
+
+    with c2:
+        st.metric("Municipios de Puebla", "217")
+
+    with c3:
+        st.metric("Con registros", "204")
+
+    with c4:
+        st.metric("Periodo", "2021–2025")
 
     st.write("")
-
     st.markdown(
         "### ¿Qué puedes hacer en RutaSeguraPB?"
     )
@@ -450,27 +569,21 @@ if pagina == "Inicio":
     with izquierda:
 
         with st.container(border=True):
-
-            st.markdown("#### Consulta histórica")
-
+            st.markdown("#### ⌕ Consulta histórica")
             st.write(
                 "Explora accidentes registrados por "
                 "municipio, día y hora."
             )
 
         with st.container(border=True):
-
-            st.markdown("#### Estimación de gravedad")
-
+            st.markdown("#### ✧ Estimación de gravedad")
             st.write(
                 "Clasifica la gravedad de un accidente "
                 "según sus características."
             )
 
         with st.container(border=True):
-
-            st.markdown("#### Mapa municipal")
-
+            st.markdown("#### ◇ Mapa municipal")
             st.write(
                 "Visualiza la distribución histórica "
                 "de accidentes en Puebla."
@@ -480,24 +593,24 @@ if pagina == "Inicio":
 
         with st.container(border=True):
 
-            st.markdown("#### Sobre los datos")
-
-            st.write(
-                "Información oficial de accidentes "
-                "de tránsito del INEGI."
+            st.markdown(
+                "#### Accidentes por municipio"
             )
 
-            st.metric("Municipios sin registros", "13")
+            if RUTA_MAPA_IMAGEN.exists():
+                st.image(
+                    str(RUTA_MAPA_IMAGEN),
+                    use_container_width=True,
+                )
+            else:
+                st.info(
+                    "Vista previa del mapa no disponible."
+                )
 
             st.caption(
-                "La ausencia de registros no significa "
-                "que un municipio esté libre de accidentes."
+                "Distribución histórica de accidentes "
+                "en los municipios de Puebla."
             )
-
-        st.info(
-            "Utiliza el menú lateral para explorar "
-            "las funciones del sistema."
-        )
 
 
 # ==================================================
@@ -516,7 +629,6 @@ elif pagina == "Consulta histórica":
     col1, col2, col3 = st.columns(3)
 
     with col1:
-
         municipio = st.selectbox(
             "Clave del municipio",
             municipios,
@@ -524,7 +636,6 @@ elif pagina == "Consulta histórica":
         )
 
     with col2:
-
         dia = st.selectbox(
             "Día de la semana",
             DIAS,
@@ -532,7 +643,6 @@ elif pagina == "Consulta histórica":
         )
 
     with col3:
-
         hora = st.selectbox(
             "Hora",
             range(24),
@@ -544,9 +654,7 @@ elif pagina == "Consulta histórica":
         "Consultar accidentes",
         type="primary",
     ):
-
         try:
-
             datos = consultar_api(
                 "/analisis",
                 parametros={
@@ -560,7 +668,6 @@ elif pagina == "Consulta histórica":
             st.session_state["consulta_historica"] = datos
 
         except requests.exceptions.RequestException as error:
-
             st.error(
                 f"No se pudo realizar la consulta: {error}"
             )
@@ -588,46 +695,36 @@ elif pagina == "Consulta histórica":
         col_a, col_b = st.columns(2)
 
         with col_a:
-
             st.markdown("#### Clasificación")
 
             if datos["clasificacion"]:
-
                 serie = pd.Series(
                     datos["clasificacion"],
                     name="Accidentes",
                 )
-
                 st.bar_chart(serie)
-
             else:
-
                 st.info(
                     "Sin registros para esta consulta."
                 )
 
         with col_b:
-
             st.markdown("#### Tipos de accidente")
 
             if datos["tipos_accidente"]:
-
                 serie = pd.Series(
                     datos["tipos_accidente"],
                     name="Accidentes",
                 )
-
                 st.bar_chart(serie)
-
             else:
-
                 st.info(
                     "Sin registros para esta consulta."
                 )
 
         st.caption(
-            "Estos resultados son históricos. "
-            "No representan una predicción de riesgo futuro."
+            "Resultados históricos. No representan "
+            "una predicción de riesgo futuro."
         )
 
 
@@ -718,7 +815,6 @@ elif pagina == "Estimación de gravedad":
         }
 
         try:
-
             respuesta = requests.post(
                 f"{API_URL}/predecir",
                 json=entrada,
@@ -732,7 +828,6 @@ elif pagina == "Estimación de gravedad":
             )
 
         except requests.exceptions.RequestException as error:
-
             st.error(
                 f"No se pudo realizar la predicción: {error}"
             )
@@ -742,7 +837,6 @@ elif pagina == "Estimación de gravedad":
         resultado = st.session_state["ultima_prediccion"]
 
         st.divider()
-
         st.success(
             "Predicción realizada correctamente"
         )
@@ -776,16 +870,14 @@ elif pagina == "Mapa de accidentes":
     if RUTA_GEOJSON.exists():
 
         try:
-
             with st.spinner(
                 "Preparando el mapa municipal..."
             ):
-
                 geo = cargar_geojson(
                     str(RUTA_GEOJSON)
                 )
 
-                mapa = crear_mapa_puebla(
+                html_mapa = obtener_html_mapa(
                     str(RUTA_GEOJSON)
                 )
 
@@ -816,12 +908,13 @@ elif pagina == "Mapa de accidentes":
                 sin_registros,
             )
 
-                # Mostrar el mapa interactivo
+            # Mapa interactivo optimizado
             st.components.v1.html(
-                obtener_html_mapa(str(RUTA_GEOJSON)),
+                html_mapa,
                 height=560,
                 scrolling=False,
             )
+
             st.markdown(
                 "🟨 **Menos registros** · "
                 "🟧 **Intermedios** · "
@@ -834,45 +927,18 @@ elif pagina == "Mapa de accidentes":
                 "no niveles de riesgo."
             )
 
-            with st.expander(
-                "¿Cómo interpretar el mapa?"
-            ):
 
-                st.write(
-                    "Pasa el cursor sobre un municipio "
-                    "para ver su nombre y el número de "
-                    "accidentes registrados."
-                )
-
-                st.write(
-                    "Usa los botones + y − para "
-                    "acercar o alejar el mapa."
-                )
-
-                st.write(
-                    "Los municipios grises no tienen "
-                    "registros en estos datos."
-                )
-
-                st.caption(
-                    "Fuente: INEGI ATUS 2021–2025 y "
-                    "Marco Geoestadístico 2025. "
-                    "No se cuenta con la ubicación exacta "
-                    "de cada accidente."
-                )
 
         except (
             OSError,
             ValueError,
             KeyError,
         ) as error:
-
             st.error(
                 f"No se pudo cargar el mapa: {error}"
             )
 
     else:
-
         st.warning(
             "No se encontró el archivo GeoJSON municipal."
         )
@@ -893,9 +959,7 @@ elif pagina == "Historial de predicciones":
         "Actualizar historial",
         type="primary",
     ):
-
         try:
-
             datos = consultar_api(
                 "/historial",
                 timeout=15,
@@ -906,7 +970,6 @@ elif pagina == "Historial de predicciones":
             )
 
         except requests.exceptions.RequestException as error:
-
             st.error(
                 f"No se pudo cargar el historial: {error}"
             )
@@ -941,14 +1004,27 @@ elif pagina == "Historial de predicciones":
             )
 
         else:
-
             st.info(
                 "Todavía no hay predicciones guardadas."
             )
 
     else:
-
         st.info(
             "Presiona 'Actualizar historial' "
             "para consultar las predicciones."
         )
+st.markdown(
+    """
+    <div style="
+        margin-top: 55px;
+        padding-top: 18px;
+        border-top: 1px solid #39232d;
+        text-align: center;
+        color: #88818b;
+        font-size: 12px;
+    ">
+        © 2026 RutaSeguraPB
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
