@@ -5,24 +5,20 @@ import base64
 import json
 import math
 import os
-
 import folium
 import geopandas as gpd
 import pandas as pd
 import requests
 import streamlit as st
-
 from branca.colormap import linear
 
 # CONFIGURACIÓN-se programo la interfaz de streamlit..
-
 st.set_page_config(
     page_title="RutaSeguraPB",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="expanded",
 )
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 API_URL = os.getenv(
@@ -36,13 +32,11 @@ RUTA_GEOJSON = (
     / "geo"
     / "puebla_accidentes_municipios.geojson"
 )
-
 RUTA_FOTO = BASE_DIR / "frontend" / "assets" / "puebla.jpg"
 
 RUTA_MAPA_IMAGEN = (
     BASE_DIR / "frontend" / "assets" / "mapa_puebla.png"
 )
-
 DIAS = [
     "Lunes",
     "Martes",
@@ -52,7 +46,6 @@ DIAS = [
     "Sábado",
     "Domingo",
 ]
-
 TIPOS = [
     "Colisión con vehículo automotor",
     "Colisión con motocicleta",
@@ -77,12 +70,7 @@ ZONAS_SUBURBANAS = [
     "Accidentes en otro camino",
     "Accidente en camino rural",
 ]
-
-
-# ==================================================
 # ESTILOS
-# ==================================================
-
 st.markdown(
     """
     <style>
@@ -90,13 +78,11 @@ st.markdown(
             background-color: #0e1015;
             color: #f4f4f6;
         }
-
         .block-container {
             padding-top: 2rem;
             padding-bottom: 3rem;
             max-width: 1250px;
         }
-
         section[data-testid="stSidebar"] {
             background: linear-gradient(
                 180deg,
@@ -105,11 +91,9 @@ st.markdown(
             );
             border-right: 1px solid #39232d;
         }
-
         section[data-testid="stSidebar"] .stRadio > div {
             gap: 0.45rem;
         }
-
         section[data-testid="stSidebar"]
         div[role="radiogroup"] label {
             width: 100%;
@@ -117,12 +101,10 @@ st.markdown(
             border-radius: 12px;
             transition: background 0.2s ease;
         }
-
         section[data-testid="stSidebar"]
         div[role="radiogroup"] label:hover {
             background: #36202b;
         }
-
         section[data-testid="stSidebar"]
         div[role="radiogroup"] label:has(input:checked) {
             background: linear-gradient(
@@ -133,7 +115,6 @@ st.markdown(
             color: white;
             font-weight: 600;
         }
-
        /* Ocultar los circulitos */
 section[data-testid="stSidebar"]
 div[role="radiogroup"] label
@@ -145,7 +126,6 @@ div[role="radiogroup"] label
 input[type="radio"] {
     display: none !important;
 }
-
 section[data-testid="stSidebar"]
 div[role="radiogroup"] label {
     width: 100%;
@@ -165,7 +145,6 @@ div[role="radiogroup"] label {
         h1 {
             font-weight: 800;
         }
-
         div[data-testid="stMetric"] {
             background: #1c1b22;
             padding: 18px;
@@ -181,11 +160,9 @@ div[role="radiogroup"] label {
         div[data-testid="stMetricValue"] {
             color: #ffffff;
         }
-
         div[data-testid="stVerticalBlockBorderWrapper"] {
             border-radius: 14px;
         }
-
         div.stButton > button[kind="primary"],
         div.stFormSubmitButton > button[kind="primary"] {
             background: #ad284b;
@@ -194,13 +171,11 @@ div[role="radiogroup"] label {
             border-radius: 10px;
             font-weight: 600;
         }
-
         div.stButton > button[kind="primary"]:hover,
         div.stFormSubmitButton > button[kind="primary"]:hover {
             background: #ce365e;
             color: #ffffff;
         }
-
         div[data-testid="stAlert"] {
             border-radius: 12px;
         }
@@ -222,25 +197,21 @@ div[role="radiogroup"] label {
             flex-direction: column;
             justify-content: center;
         }
-
         .rs-hero h1 {
             margin: 0 0 12px 0;
             font-size: 2.8rem;
             line-height: 1.1;
         }
-
         .rs-hero p {
             margin: 0 0 5px 0;
             color: #ded7de;
             font-size: 1rem;
         }
-
         .rs-brand {
             font-size: 1.5rem;
             font-weight: 800;
             letter-spacing: -0.5px;
         }
-
         .rs-accent {
             color: #e04468;
         }
@@ -248,11 +219,7 @@ div[role="radiogroup"] label {
     """,
     unsafe_allow_html=True,
 )
-
-
-# ==================================================
 # MENÚ LATERAL
-# ==================================================
 if "pagina_actual" not in st.session_state:
     st.session_state["pagina_actual"] = "Inicio"
 OPCIONES = [
@@ -292,13 +259,8 @@ with st.sidebar:
     ),
     key="pagina_actual",
     label_visibility="collapsed",
-
-
 )
-
-# ==================================================
 # FUNCIONES AUXILIARES
-# ==================================================
 
 def consultar_api(ruta, parametros=None, timeout=20):
     respuesta = requests.get(
@@ -309,12 +271,10 @@ def consultar_api(ruta, parametros=None, timeout=20):
     respuesta.raise_for_status()
     return respuesta.json()
 
-
 def mostrar_encabezado(titulo, descripcion):
     st.title(titulo)
     st.caption(descripcion)
     st.divider()
-
 
 def mostrar_conexion():
     try:
@@ -338,13 +298,10 @@ def mostrar_conexion():
         )
 
     return False
-
-
 @st.cache_data(ttl=300, show_spinner=False)
 def obtener_municipios():
     datos = consultar_api("/municipios", timeout=15)
     return datos["municipios"]
-
 
 def municipios_disponibles():
     try:
@@ -365,7 +322,6 @@ def municipios_disponibles():
             f"No se pudieron cargar los municipios: {error}"
         )
         st.stop()
-
 
 def indice_inicial(municipios):
     return municipios.index(114) if 114 in municipios else 0
@@ -394,14 +350,10 @@ def catalogo_municipios_geojson():
             nombres[numero] = str(nombre).strip()
     return nombres
 
-
 def nombre_municipio(clave, catalogo):
     return catalogo.get(int(clave), f"Municipio {int(clave):03d}")
 
-
-# ==================================================
 # FOTOGRAFÍA DEL ENCABEZADO
-# ==================================================
 
 @st.cache_data(show_spinner=False)
 def cargar_foto_base64(ruta):
@@ -413,7 +365,6 @@ def cargar_foto_base64(ruta):
     return base64.b64encode(
         archivo.read_bytes()
     ).decode("utf-8")
-
 
 def mostrar_portada():
     foto_base64 = cargar_foto_base64(str(RUTA_FOTO))
@@ -466,10 +417,7 @@ def mostrar_portada():
         unsafe_allow_html=True,
     )
 
-
-# ==================================================
 # DATOS GEOGRÁFICOS
-# ==================================================
 
 @st.cache_data(show_spinner=False)
 def cargar_geojson(ruta):
@@ -492,7 +440,6 @@ def cargar_geojson(ruta):
     )
 
     return geo
-
 
 @st.cache_data(show_spinner=False)
 def obtener_html_mapa(ruta):
@@ -562,12 +509,7 @@ def obtener_html_mapa(ruta):
     )
 
     return mapa.get_root().render()
-
-
-# ==================================================
 # PÁGINA: INICIO
-# ==================================================
-
 if pagina == "Inicio":
 
     mostrar_portada()
@@ -648,11 +590,7 @@ if pagina == "Inicio":
                 "Distribución histórica de accidentes "
                 "en los municipios de Puebla."
             )
-
-
-# ==================================================
 # PÁGINA: CONSULTA HISTÓRICA
-# ==================================================
 
 elif pagina == "Consulta histórica":
 
@@ -763,11 +701,7 @@ elif pagina == "Consulta histórica":
             "Resultados históricos. No representan "
             "una predicción de riesgo futuro."
         )
-
-
-# ==================================================
 # PÁGINA: ESTIMACIÓN DE GRAVEDAD
-# ==================================================
 
 elif pagina == "Estimación de gravedad":
 
