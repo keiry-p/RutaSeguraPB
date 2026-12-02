@@ -1,6 +1,8 @@
 
 from pathlib import Path
+from datetime import date
 import base64
+import json
 import math
 import os
 
@@ -12,10 +14,7 @@ import streamlit as st
 
 from branca.colormap import linear
 
-
-# ==================================================
-# CONFIGURACIÓN
-# ==================================================
+# CONFIGURACIÓN-se programo la interfaz de streamlit..
 
 st.set_page_config(
     page_title="RutaSeguraPB",
@@ -260,6 +259,7 @@ OPCIONES = [
     "Inicio",
     "Consulta histórica",
     "Estimación de gravedad",
+    "Predicción de ocurrencia",
     "Mapa de accidentes",
     "Historial de predicciones",
 ]
@@ -268,6 +268,7 @@ ICONOS = {
     "Inicio": "⌂",
     "Consulta histórica": "⌕",
     "Estimación de gravedad": "♧",
+    "Predicción de ocurrencia": "◈",
     "Mapa de accidentes": "▱",
     "Historial de predicciones": "◷",
 }
@@ -368,6 +369,34 @@ def municipios_disponibles():
 
 def indice_inicial(municipios):
     return municipios.index(114) if 114 in municipios else 0
+
+
+@st.cache_data(show_spinner=False)
+def catalogo_municipios_geojson():
+    """Relaciona las 217 claves municipales con sus nombres del GeoJSON."""
+    if not RUTA_GEOJSON.exists():
+        return {}
+    with RUTA_GEOJSON.open("r", encoding="utf-8-sig") as archivo:
+        geojson = json.load(archivo)
+
+    nombres = {}
+    for entidad in geojson.get("features", []):
+        propiedades = entidad.get("properties") or {}
+        clave = propiedades.get("CVE_MUN")
+        nombre = propiedades.get("NOMGEO")
+        if clave is None or not nombre:
+            continue
+        try:
+            numero = int(clave)
+        except (ValueError, TypeError):
+            continue
+        if 1 <= numero <= 217:
+            nombres[numero] = str(nombre).strip()
+    return nombres
+
+
+def nombre_municipio(clave, catalogo):
+    return catalogo.get(int(clave), f"Municipio {int(clave):03d}")
 
 
 # ==================================================
@@ -580,6 +609,14 @@ if pagina == "Inicio":
             st.write(
                 "Clasifica la gravedad de un accidente "
                 "según sus características."
+            )
+
+        with st.container(border=True):
+            st.markdown("#### 🚗 Predicción de ocurrencia")
+            st.write(
+                "Consulta la frecuencia histórica y una estimación "
+                "experimental de accidentes registrados por municipio, "
+                "fecha y hora."
             )
 
         with st.container(border=True):
@@ -853,6 +890,296 @@ elif pagina == "Estimación de gravedad":
 
         st.info(
             resultado["advertencia"]
+        )
+
+
+# ==================================================
+# PÁGINA: PREDICCIÓN DE OCURRENCIA (EXPERIMENTAL)
+# ==================================================
+
+elif pagina == "Predicción de ocurrencia":
+
+    mostrar_encabezado(
+        "Asistente de precaución vial",
+        "Consulta antecedentes y una estimación experimental de accidentes "
+        "registrados para el municipio, fecha y hora que elijas.",
+    )
+
+    st.caption(
+        "No consultamos el tráfico en vivo ni sabemos qué calles forman tu ruta. "
+        "Este servicio no sustituye las alertas oficiales de tránsito."
+    )
+
+    catalogo_oc = catalogo_municipios_geojson()
+    if len(catalogo_oc) != 217:
+        st.warning(
+            "No se pudieron leer los nombres de los 217 municipios "
+            "desde el GeoJSON. Revisaremos el catálogo antes de usar esta sección."
+        )
+        st.stop()
+
+    with st.form("formulario_ocurrencia"):
+        col_municipio, col_fecha, col_hora = st.columns(3)
+
+        with col_municipio:
+            municipio_oc = st.selectbox(
+                "Municipio de Puebla",
+                options=sorted(catalogo_oc, key=lambda m: catalogo_oc[m].casefold()),
+                index=None,
+                placeholder="Elige un municipio",
+                format_func=lambda m: f"{catalogo_oc[m]}, Puebla",
+                key="municipio_ocurrencia",
+            )
+
+        with col_fecha:
+            fecha_oc = st.date_input(
+                "Fecha de consulta",
+                value=date.today(),
+                key="fecha_ocurrencia",
+            )
+
+        with col_hora:
+            hora_oc = st.selectbox(
+                "Hora",
+                options=list(range(24)),
+                index=18,
+                format_func=lambda h: f"{h:02d}:00 a {h:02d}:59",
+                key="hora_ocurrencia",
+            )
+
+        consultar_ocurrencia = st.form_submit_button(
+            "Consultar precaución vial",
+            type="primary",
+        )
+
+    if consultar_ocurrencia:
+        st.session_state.pop("resultado_ocurrencia", None)
+        if municipio_oc is None:
+            st.warning("Selecciona un municipio para realizar la consulta.")
+        else:
+            entrada_oc = {
+                "municipio": int(municipio_oc),
+                "fecha": fecha_oc.isoformat(),
+                "hora": int(hora_oc),
+            }
+            try:
+                with st.spinner("Revisando antecedentes de accidentes..."):
+                    respuesta_oc = requests.post(
+                        f"{API_URL}/predecir-ocurrencia",
+                        json=entrada_oc,
+                        timeout=30,
+                    )
+                    respuesta_oc.raise_for_status()
+                    resultado_oc = respuesta_oc.json()
+
+                st.session_state["resultado_ocurrencia"] = resultado_oc
+
+            except requests.exceptions.RequestException as error:
+                st.error(
+                    "No se pudo consultar la información. Comprueba que "
+                    "FastAPI esté encendido. "
+                    f"Detalle: {error}"
+                )
+            except (ValueError, KeyError) as error:
+                st.error(f"La API devolvió datos inesperados: {error}")
+
+    if "resultado_ocurrencia" in st.session_state:
+        r = st.session_state["resultado_ocurrencia"]
+        nombre_oc = nombre_municipio(r["municipio"], catalogo_oc)
+        numero_positivos = int(r["intervalos_con_accidente"])
+        porcentaje_modelo = float(r["porcentaje_estimado"])
+
+        st.divider()
+        st.subheader(f"🚗 Consulta para {nombre_oc}, Puebla")
+        st.caption(
+            f"{r['dia_semana']} {r['fecha']} · "
+            f"{int(r['hora']):02d}:00 a {int(r['hora']):02d}:59"
+        )
+
+        # Indicador visual de PRECAUCIÓN, no semáforo de seguridad vial.
+        # Bandas de presentación provisionales inspiradas en el prototipo;
+        # NO son umbrales validados de riesgo individual.
+        if porcentaje_modelo < 5:
+            color_nivel = "#56c878"
+            nombre_nivel = "Bajo"
+        elif porcentaje_modelo < 20:
+            color_nivel = "#f3cc56"
+            nombre_nivel = "Medio"
+        else:
+            color_nivel = "#f25160"
+            nombre_nivel = "Alto"
+
+        # Los datos municipales vienen de un GeoJSON local; escapamos el texto
+        # antes de incorporarlo al diseño HTML.
+
+        st.markdown(
+            f"""
+            <style>
+                .rs-panel-risk {{
+                    display: grid;
+                    grid-template-columns: minmax(160px, 0.9fr) minmax(260px, 1.6fr) minmax(235px, 1.2fr);
+                    gap: 22px;
+                    align-items: center;
+                    background: #1d1b24;
+                    border: 1px solid #45404b;
+                    border-radius: 16px;
+                    padding: 24px;
+                    margin-top: 16px;
+                    margin-bottom: 18px;
+                }}
+                .rs-risk-ring {{
+                    width: 170px;
+                    height: 170px;
+                    border: 13px solid {color_nivel};
+                    border-radius: 50%;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    justify-content: center;
+                    margin: auto;
+                    text-align: center;
+                    box-shadow: 0 0 26px {color_nivel}22;
+                    gap: 5px;
+                }}
+                .rs-risk-ring small {{ color: #e6e1e7; font-size: 14px; }}
+                .rs-risk-ring strong {{ color: #fff; font-size: 30px; line-height: 1.1; }}
+                .rs-risk-ring span {{ color: {color_nivel}; font-size: 24px; }}
+                .rs-risk-pct {{
+                    border-left: 1px solid #4a414d;
+                    padding-left: 24px;
+                }}
+                .rs-risk-pct strong {{
+                    font-size: clamp(40px, 5vw, 68px);
+                    color: white;
+                    display: block;
+                    margin: 8px 0;
+                }}
+                .rs-risk-title {{ font-size: 17px; color: white; font-weight: 700; }}
+                .rs-risk-muted {{ color: #c8c0ca; font-size: 13px; line-height: 1.55; }}
+                .rs-risk-legend {{
+                    border-left: 1px solid #4a414d;
+                    padding-left: 24px;
+                }}
+                .rs-risk-legend b {{ color: white; font-size: 14px; }}
+                .rs-legend-item {{
+                    display: flex;
+                    gap: 10px;
+                    align-items: start;
+                    margin-top: 12px;
+                    color: #d5cfda;
+                    font-size: 13px;
+                }}
+                .rs-legend-dot {{
+                    width: 19px; height: 19px; border-radius: 50%;
+                    flex-shrink: 0; margin-top: 2px;
+                }}
+                @media (max-width: 940px) {{
+                    .rs-panel-risk {{ grid-template-columns: 1fr; text-align: center; }}
+                    .rs-risk-pct, .rs-risk-legend {{
+                        border-left: 0; border-top: 1px solid #4a414d;
+                        padding: 18px 0 0;
+                    }}
+                    .rs-legend-item {{ text-align: left; }}
+                }}
+            </style>
+            <div class="rs-panel-risk">
+                <div>
+                    <div class="rs-risk-ring">
+                        <small>Nivel visual de<br>precaución</small>
+                        <strong>{nombre_nivel}</strong>
+                        <span>🚗</span>
+                    </div>
+                </div>
+                <div class="rs-risk-pct">
+                    <div class="rs-risk-title">Probabilidad estimada de accidente registrado</div>
+                    <strong>{porcentaje_modelo:.2f}%</strong>
+                    <div class="rs-risk-muted">
+                        Estimación experimental de un accidente registrado durante
+                        la hora seleccionada en el municipio completo.<br>
+                        <b>No es el riesgo personal ni una alerta en tiempo real.</b>
+                    </div>
+                </div>
+                <div class="rs-risk-legend">
+                    <b>Guía visual provisional</b>
+                    <div class="rs-legend-item"><i class="rs-legend-dot" style="background:#56c878"></i>
+                        <div><b>Menos de 5%</b><br>Precaución habitual</div></div>
+                    <div class="rs-legend-item"><i class="rs-legend-dot" style="background:#f3cc56"></i>
+                        <div><b>De 5% a menos de 20%</b><br>Mayor atención</div></div>
+                    <div class="rs-legend-item"><i class="rs-legend-dot" style="background:#f25160"></i>
+                        <div><b>Desde 20%</b><br>Precaución reforzada</div></div>
+                    <p class="rs-risk-muted" style="margin-top:14px">
+                        Colores ilustrativos, no umbrales de seguridad validados.
+                        Verde no significa que no haya peligro.
+                    </p>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if numero_positivos > 0:
+            st.info(
+                f"🚗 **Conduce con precaución en {nombre_oc}, Puebla.** "
+                "Existen antecedentes de accidentes registrados para horarios "
+                "similares. Respeta los límites de velocidad y evita distracciones."
+            )
+        else:
+            st.info(
+                f"🚗 **Conduce con precaución en {nombre_oc}, Puebla.** "
+                "No encontramos antecedentes registrados en horarios similares; "
+                "eso no significa que el trayecto esté libre de accidentes."
+            )
+
+        st.caption(
+            "El indicador de color es solo una guía visual experimental, no una "
+            "clasificación validada de riesgo. La consulta cubre el municipio "
+            "completo, no calles o rutas; no detecta accidentes actuales."
+        )
+
+        # Información histórica expresada en lenguaje sencillo.
+        with st.expander("📊 ¿En qué se basa este resultado?", expanded=False):
+            st.write(
+                f"**{nombre_oc}, Puebla** · Datos de {r['periodo_historico']}"
+            )
+            c1, c2 = st.columns(2)
+            with c1:
+                st.metric(
+                    "Accidentes registrados en días y horas similares",
+                    int(r["accidentes_historicos"]),
+                )
+            with c2:
+                st.metric(
+                    "Días similares revisados",
+                    int(r["intervalos_analizados"]),
+                )
+
+            dias_con_registros = numero_positivos
+            dias_revisados = int(r["intervalos_analizados"])
+            if dias_con_registros == 0:
+                st.write(
+                    f"Revisamos **{dias_revisados} días** de años anteriores que "
+                    "coinciden con el mes, día de la semana y la hora de tu consulta. "
+                    "No encontramos accidentes reportados durante esa hora. "
+                    "Esto **no significa que sea seguro conducir** ni que no hayan ocurrido accidentes."
+                )
+            else:
+                st.write(
+                    f"Revisamos **{dias_revisados} días** de años anteriores que "
+                    "coinciden con el mes, día de la semana y la hora de tu consulta. "
+                    f"En **{dias_con_registros} de esos días** hubo al menos un accidente "
+                    "registrado durante esa hora."
+                )
+
+            st.caption(
+                "Las cifras históricas muestran registros pasados; el porcentaje "
+                "grande de arriba proviene de un modelo de Machine Learning. "
+                "Es una estimación experimental, puede tener errores y no indica "
+                "el riesgo personal ni las condiciones actuales del tránsito."
+            )
+
+        st.info(
+            "Consulta las condiciones actuales de las vías antes de viajar "
+            "y mantén siempre las precauciones al conducir."
         )
 
 

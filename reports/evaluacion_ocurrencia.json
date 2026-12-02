@@ -1,0 +1,10 @@
+{
+  "modelo": "Regresion logistica",
+  "entrenamiento": "2021-2024",
+  "evaluacion": "2025",
+  "tasa_base_entrenamiento": 0.004959463196198972,
+  "brier_modelo": 0.004055946264719893,
+  "brier_referencia": 0.005288236686089401,
+  "pr_auc": 0.3297722807138387,
+  "log_loss": 0.01808603024984821
+}
